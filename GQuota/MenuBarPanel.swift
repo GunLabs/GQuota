@@ -10,7 +10,7 @@ struct MenuBarPanel: View {
     }
 
     static let allAuthMissingTitle = "未检测到已登录的 CLI/IDE"
-    static let allAuthMissingHint = "登录 codex / gemini / claude / gh 或 GitHub Copilot CLI/IDE 后，这里会显示额度"
+    static let allAuthMissingHint = "登录 codex / gemini / claude / gh、GitHub Copilot 或 Cursor Desktop 后，这里会显示额度"
 
     @ObservedObject var model: AppModel
 

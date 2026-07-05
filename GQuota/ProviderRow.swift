@@ -10,29 +10,47 @@ struct ProviderRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
+            if presentation.windowRows.count > 1 {
                 Text(presentation.providerName)
                     .font(.system(size: 13, weight: .semibold))
 
-                Spacer(minLength: 8)
+                ForEach(Array(presentation.windowRows.enumerated()), id: \.offset) { _, row in
+                    windowSection(row)
+                }
+            } else if let row = presentation.windowRows.first {
+                singleWindowHeader(row)
+                ProgressView(value: row.progressValue)
+                    .tint(color(for: row))
+                    .controlSize(.small)
+                    .accessibilityHidden(true)
 
-                Text(presentation.statusText)
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(statusColor)
-                    .lineLimit(1)
-            }
+                if let detailText = row.detailText {
+                    Text(detailText)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Text(presentation.providerName)
+                        .font(.system(size: 13, weight: .semibold))
 
-            ProgressView(value: presentation.progressValue)
-                .tint(statusColor)
-                .controlSize(.small)
-                .accessibilityHidden(true)
+                    Spacer(minLength: 8)
 
-            if let detailText = presentation.detailText {
-                Text(detailText)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                    Text(presentation.fallbackStatusText)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                if let detailText = presentation.fallbackDetailText {
+                    Text(detailText)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .padding(.vertical, 4)
@@ -40,68 +58,132 @@ struct ProviderRow: View {
         .accessibilityLabel(presentation.accessibilityLabel)
     }
 
-    private var statusColor: Color {
-        guard presentation.usesSeverityColor else { return .secondary }
+    @ViewBuilder
+    private func singleWindowHeader(_ row: WindowRowPresentation) -> some View {
+        HStack(spacing: 8) {
+            Text(presentation.providerName)
+                .font(.system(size: 13, weight: .semibold))
 
-        let color = presentation.tier.colorRGB
-        return Color(red: color.r, green: color.g, blue: color.b)
+            Spacer(minLength: 8)
+
+            Text(row.statusText)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(color(for: row))
+                .lineLimit(1)
+        }
+    }
+
+    @ViewBuilder
+    private func windowSection(_ row: WindowRowPresentation) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Text(row.label)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+
+                Spacer(minLength: 8)
+
+                Text(row.statusText)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(color(for: row))
+                    .lineLimit(1)
+            }
+
+            ProgressView(value: row.progressValue)
+                .tint(color(for: row))
+                .controlSize(.small)
+                .accessibilityHidden(true)
+
+            if let detailText = row.detailText {
+                Text(detailText)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func color(for row: WindowRowPresentation) -> Color {
+        guard row.usesSeverityColor else { return .secondary }
+
+        let rgb = row.tier.colorRGB
+        return Color(red: rgb.r, green: rgb.g, blue: rgb.b)
     }
 }
 
-struct ProviderRowPresentation: Equatable {
-    let providerName: String
+struct WindowRowPresentation: Equatable {
+    let label: String
     let statusText: String
     let detailText: String?
     let progressValue: Double
     let tier: SeverityTier
     let usesSeverityColor: Bool
+    let accessibilityFragment: String
+}
+
+struct ProviderRowPresentation: Equatable {
+    let providerName: String
+    let windowRows: [WindowRowPresentation]
+    let fallbackStatusText: String
+    let fallbackDetailText: String?
     let accessibilityLabel: String
 
     init(snapshot: UsageSnapshot, referenceDate: Date) {
         providerName = Self.displayName(for: snapshot.providerID)
 
-        if let window = Self.tightestWindow(in: snapshot), Self.hasUsageValue(snapshot.state) {
-            let severity = Severity.normalized(window.measure)
-            let tier = Severity.tier(for: severity)
-            let percent = Int((severity * 100).rounded())
-            let percentText = "\(window.confidence == .estimated ? "~" : "")\(percent)%"
-            let statusContext = Self.displayableStatusContext(for: snapshot.state)
-
-            self.statusText = "\(tier.iconSymbol) \(percentText)\(statusContext.map { " · \($0)" } ?? "")"
-            self.detailText = Self.detailText(
-                for: window,
-                state: snapshot.state,
-                referenceDate: referenceDate
-            )
-            self.progressValue = severity
-            self.tier = tier
-            self.usesSeverityColor = true
-            self.accessibilityLabel = Self.accessibilityLabel(
-                providerName: providerName,
-                window: window,
-                percent: percent,
-                state: snapshot.state,
-                referenceDate: referenceDate
-            )
+        let displayableWindows = Self.displayableWindows(in: snapshot)
+        if displayableWindows.isEmpty {
+            windowRows = []
+            fallbackStatusText = Self.stateStatusText(snapshot.state)
+            fallbackDetailText = Self.stateDetailText(snapshot.state, referenceDate: referenceDate)
+            accessibilityLabel = "\(providerName)，\(Self.stateDescription(snapshot.state, referenceDate: referenceDate))"
         } else {
-            let stateDescription = Self.stateDescription(
-                snapshot.state,
-                referenceDate: referenceDate
+            windowRows = displayableWindows.map { window in
+                Self.windowRow(for: window, state: snapshot.state, referenceDate: referenceDate)
+            }
+            fallbackStatusText = ""
+            fallbackDetailText = nil
+            accessibilityLabel = Self.accessibilityLabel(
+                providerName: providerName,
+                windowRows: windowRows
             )
-
-            self.statusText = Self.stateStatusText(snapshot.state)
-            self.detailText = Self.stateDetailText(snapshot.state, referenceDate: referenceDate)
-            self.progressValue = 0
-            self.tier = .ok
-            self.usesSeverityColor = false
-            self.accessibilityLabel = "\(providerName)，\(stateDescription)"
         }
     }
 
-    private static func tightestWindow(in snapshot: UsageSnapshot) -> UsageWindow? {
-        snapshot.windows.max {
-            Severity.normalized($0.measure) < Severity.normalized($1.measure)
+    private static func displayableWindows(in snapshot: UsageSnapshot) -> [UsageWindow] {
+        guard hasUsageValue(snapshot.state) else { return [] }
+        return snapshot.windows.sorted {
+            Severity.normalized($0.measure) > Severity.normalized($1.measure)
         }
+    }
+
+    private static func windowRow(
+        for window: UsageWindow,
+        state: ProbeState,
+        referenceDate: Date
+    ) -> WindowRowPresentation {
+        let severity = Severity.normalized(window.measure)
+        let tier = Severity.tier(for: severity)
+        let percent = Int((severity * 100).rounded())
+        let percentText = "\(window.confidence == .estimated ? "~" : "")\(percent)%"
+        let statusContext = displayableStatusContext(for: state)
+
+        return WindowRowPresentation(
+            label: window.label,
+            statusText: "\(tier.iconSymbol) \(percentText)\(statusContext.map { " · \($0)" } ?? "")",
+            detailText: detailText(for: window, state: state, referenceDate: referenceDate),
+            progressValue: severity,
+            tier: tier,
+            usesSeverityColor: true,
+            accessibilityFragment: accessibilityFragment(
+                for: window,
+                percent: percent,
+                state: state,
+                referenceDate: referenceDate
+            )
+        )
     }
 
     private static func hasUsageValue(_ state: ProbeState) -> Bool {
@@ -118,7 +200,7 @@ struct ProviderRowPresentation: Equatable {
         state: ProbeState,
         referenceDate: Date
     ) -> String? {
-        var parts = [window.label]
+        var parts: [String] = []
 
         if let detail = window.detail, detail.isEmpty == false {
             parts.append(detail)
@@ -135,14 +217,13 @@ struct ProviderRowPresentation: Equatable {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    private static func accessibilityLabel(
-        providerName: String,
-        window: UsageWindow,
+    private static func accessibilityFragment(
+        for window: UsageWindow,
         percent: Int,
         state: ProbeState,
         referenceDate: Date
     ) -> String {
-        var label = "\(providerName)，\(window.label)已用 \(percent)%"
+        var label = "\(window.label)已用 \(percent)%"
 
         if window.confidence == .estimated {
             label += "，估算"
@@ -157,6 +238,14 @@ struct ProviderRowPresentation: Equatable {
         }
 
         return label
+    }
+
+    private static func accessibilityLabel(
+        providerName: String,
+        windowRows: [WindowRowPresentation]
+    ) -> String {
+        let fragments = windowRows.map(\.accessibilityFragment)
+        return "\(providerName)，" + fragments.joined(separator: "，")
     }
 
     private static func displayableStatusContext(for state: ProbeState) -> String? {
@@ -267,6 +356,8 @@ struct ProviderRowPresentation: Equatable {
             return "Claude"
         case .copilot:
             return "Copilot"
+        case .cursor:
+            return "Cursor"
         }
     }
 }

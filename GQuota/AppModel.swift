@@ -33,7 +33,7 @@ final class AppModel: ObservableObject {
         let cache = SnapshotCache(directory: Self.defaultCacheDirectory())
         self.cache = cache
         self.coordinator = UsageCoordinator(
-            probes: [OpenAIProbe(), GeminiProbe(), ClaudeProbe(), CopilotProbe()],
+            probes: [OpenAIProbe(), GeminiProbe(), ClaudeProbe(), CopilotProbe(), CursorProbe()],
             cache: cache
         )
         self.monitor = NWPathMonitor()
@@ -241,21 +241,21 @@ final class AppModel: ObservableObject {
     }
 
     private nonisolated static var configuredProviders: [ProviderID] {
-        [.openai, .gemini, .claude, .copilot]
+        [.openai, .gemini, .claude, .copilot, .cursor]
     }
 
     /// 每家基准轮询间隔。Claude 端点限流极激进（研究：30-60s 即锁 30h+），故 ≥5min。
     private nonisolated static func baseInterval(for id: ProviderID) -> TimeInterval {
         switch id {
         case .claude: return 300
-        case .openai, .gemini, .copilot: return 180
+        case .openai, .gemini, .copilot, .cursor: return 180
         }
     }
 
     private nonisolated static func backoffCap(for id: ProviderID) -> TimeInterval {
         switch id {
         case .claude: return 1_800
-        case .openai, .gemini, .copilot: return 600
+        case .openai, .gemini, .copilot, .cursor: return 600
         }
     }
 
@@ -508,6 +508,8 @@ final class AppModel: ObservableObject {
             return "Claude"
         case .copilot:
             return "Copilot"
+        case .cursor:
+            return "Cursor"
         }
     }
 }

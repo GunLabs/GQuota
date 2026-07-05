@@ -101,13 +101,13 @@ final class AppModelTests: XCTestCase {
     }
 
     func testMenuBarIconSegmentsUseConfiguredProvidersAndNeutralMissingSlots() {
-        // configuredProviders = [openai, gemini, claude, copilot] → 四个槽位。
+        // configuredProviders = [openai, gemini, claude, copilot, cursor] → 五个槽位。
         XCTAssertEqual(
             AppModel.menuBarIconSegments(from: [
                 makeSnapshot(providerID: .openai, measures: [.usedFraction(0.80)]),
                 makeSnapshot(providerID: .claude, measures: [.usedFraction(0.99)])
             ]),
-            [.usage(0.80), .neutral, .usage(0.99), .neutral]   // gemini、copilot 缺失 → neutral
+            [.usage(0.80), .neutral, .usage(0.99), .neutral, .neutral]
         )
 
         XCTAssertEqual(
@@ -115,7 +115,7 @@ final class AppModelTests: XCTestCase {
                 makeSnapshot(providerID: .openai, measures: [.usedFraction(0.25)]),
                 makeSnapshot(providerID: .gemini, state: .needsAuth)
             ]),
-            [.usage(0.25), .neutral, .neutral, .neutral]       // gemini needsAuth、claude/copilot 缺失 → neutral
+            [.usage(0.25), .neutral, .neutral, .neutral, .neutral]
         )
     }
 
@@ -133,7 +133,7 @@ final class AppModelTests: XCTestCase {
                     state: .unavailable(reason: "temporary")
                 )
             ]),
-            [.usage(0.72), .usage(0.75), .neutral, .neutral]   // claude、copilot 缺失 → neutral
+            [.usage(0.72), .usage(0.75), .neutral, .neutral, .neutral]
         )
     }
 
