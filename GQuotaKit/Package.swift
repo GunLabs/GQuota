@@ -8,7 +8,10 @@ let package = Package(
         .library(name: "GQuotaKit", targets: ["GQuotaKit"]),
     ],
     targets: [
-        .target(name: "GQuotaKit"),
+        .target(
+            name: "GQuotaKit",
+            linkerSettings: [.linkedLibrary("sqlite3")]
+        ),
         .testTarget(
             name: "GQuotaKitTests",
             dependencies: ["GQuotaKit"],

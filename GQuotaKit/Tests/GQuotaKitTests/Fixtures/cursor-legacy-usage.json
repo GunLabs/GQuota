@@ -1,0 +1,10 @@
+{
+  "gpt-4": {
+    "numRequests": 150,
+    "numRequestsTotal": 150,
+    "numTokens": 0,
+    "maxTokenUsage": null,
+    "maxRequestUsage": 500
+  },
+  "startOfMonth": "2026-03-01T00:00:00.000Z"
+}
