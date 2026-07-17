@@ -173,13 +173,7 @@ enum CursorUsageMapper {
     }
 
     static func parseISO8601(_ raw: String?) -> Date? {
-        guard let raw else { return nil }
-        let withFractional = ISO8601DateFormatter()
-        withFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = withFractional.date(from: raw) { return date }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return plain.date(from: raw)
+        ISO8601Timestamp.parse(raw)
     }
 
     private static func normalizedPlan(_ raw: String?) -> String? {

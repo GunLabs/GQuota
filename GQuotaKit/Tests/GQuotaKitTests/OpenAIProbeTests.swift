@@ -193,7 +193,7 @@ private final class CapturingHTTPClient: HTTPClient, @unchecked Sendable {
     )
 
     #expect(windows.contains { $0.label == "GPT-5.3-Codex-Spark 5 小时窗口" })
-    #expect(UsageCoordinator.tightestSeverity([snapshot]) == 0.97)
+    #expect(Severity.tightest(in: [snapshot]) == 0.97)
 }
 
 @Test func zeroCreditsWithoutCreditEntitlementDoesNotCreateDangerWindow() throws {

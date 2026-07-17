@@ -4,40 +4,53 @@ public struct ClaudeProbe: UsageProbe {
     public let providerID: ProviderID = .claude
     public let displayName = "Claude"
 
-    private let credentialSource: ClaudeCredentialSource
+    private let credentials: ClaudeOAuthCredentialSource
     private let client: HTTPClient
     private let now: @Sendable () -> Date
     private let userAgent: String
 
     public init(
-        credentialSource: ClaudeCredentialSource = KeychainClaudeCredentialSource(),
+        credentials: ClaudeOAuthCredentialSource = ClaudeOAuthCredentialSource(),
         client: HTTPClient = URLSessionHTTPClient(),
         now: @escaping @Sendable () -> Date = Date.init,
         userAgent: String = "claude-code/1.0.0"
     ) {
-        self.credentialSource = credentialSource
+        self.credentials = credentials
         self.client = client
         self.now = now
         self.userAgent = userAgent
     }
 
+    /// Back-compat for tests that inject a raw `ClaudeCredentialSource`.
+    public init(
+        credentialSource: ClaudeCredentialSource,
+        client: HTTPClient = URLSessionHTTPClient(),
+        now: @escaping @Sendable () -> Date = Date.init,
+        userAgent: String = "claude-code/1.0.0"
+    ) {
+        self.init(
+            credentials: ClaudeOAuthCredentialSource(source: credentialSource),
+            client: client,
+            now: now,
+            userAgent: userAgent
+        )
+    }
+
     public func fetch() async throws -> UsageSnapshot {
         let fetchedAt = now()
-        let oauth = readCredentials()
-        let accessToken = oauth?.accessToken
-        let subscriptionType = oauth?.subscriptionType
+        let bundle = try credentials.load(now: fetchedAt)
+        let subscriptionType = bundle?.subscriptionType
+        let agent = userAgent
 
-        let outcome = await AuthenticatedRequest.run(
-            provider: providerID,
-            accessToken: accessToken,
-            isExpired: oauth.map { Self.isExpired($0, now: fetchedAt) } ?? false,
-            request: { token in Self.usageRequest(accessToken: token, userAgent: userAgent) },
+        let outcome = await ProbePipeline.run(
+            material: bundle?.material,
+            request: { token in Self.usageRequest(accessToken: token, userAgent: agent) },
             client: client,
-            now: { fetchedAt },
+            now: fetchedAt,
             parse: { try Self.parse($0, subscriptionType: subscriptionType) }
         )
 
-        return snapshot(from: outcome, fetchedAt: fetchedAt)
+        return ProbePipeline.snapshot(providerID: providerID, fetchedAt: fetchedAt, from: outcome)
     }
 
     static func parse(_ data: Data, subscriptionType: String?) throws -> [UsageWindow] {
@@ -49,7 +62,7 @@ public struct ClaudeProbe: UsageProbe {
             windows.append(UsageWindow(
                 label: label,
                 measure: .usedFraction(window.utilization / 100),
-                resetsAt: Self.parseISO8601(window.resetsAt),
+                resetsAt: ISO8601Timestamp.parse(window.resetsAt),
                 confidence: .exact,
                 detail: detail
             ))
@@ -73,41 +86,14 @@ public struct ClaudeProbe: UsageProbe {
         return windows
     }
 
-    /// Claude 的 resets_at 带小数秒（如 `...:59.614364+00:00`），默认 ISO8601 选项解析不了，
-    /// 先试带小数秒、再回退普通 internet date-time。（spike 4 实测格式）
+    /// Back-compat alias; prefer `ISO8601Timestamp.parse`.
     static func parseISO8601(_ string: String?) -> Date? {
-        guard let string else { return nil }
-        let withFractional = ISO8601DateFormatter()
-        withFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = withFractional.date(from: string) { return date }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return plain.date(from: string)
+        ISO8601Timestamp.parse(string)
     }
 
     static func isExpired(_ oauth: ClaudeCredentials.OAuth, now: Date) -> Bool {
         guard let expiresAt = oauth.expiresAt else { return false }
         return Date(timeIntervalSince1970: expiresAt / 1_000) <= now
-    }
-
-    private func readCredentials() -> ClaudeCredentials.OAuth? {
-        guard let data = (try? credentialSource.read()) ?? nil else { return nil }
-        return try? JSONDecoder().decode(ClaudeCredentials.self, from: data).claudeAiOauth
-    }
-
-    private func snapshot(from outcome: AuthOutcome, fetchedAt: Date) -> UsageSnapshot {
-        switch outcome {
-        case .ok(let windows):
-            return UsageSnapshot(providerID: providerID, windows: windows, fetchedAt: fetchedAt, state: .ok)
-        case .stale:
-            return UsageSnapshot(providerID: providerID, windows: [], fetchedAt: fetchedAt, state: .stale(since: fetchedAt))
-        case .needsAuth:
-            return UsageSnapshot(providerID: providerID, windows: [], fetchedAt: fetchedAt, state: .needsAuth)
-        case .rateLimited(let retryAfter):
-            return UsageSnapshot(providerID: providerID, windows: [], fetchedAt: fetchedAt, state: .rateLimited(retryAfter: retryAfter))
-        case .unavailable(let reason):
-            return UsageSnapshot(providerID: providerID, windows: [], fetchedAt: fetchedAt, state: .unavailable(reason: reason))
-        }
     }
 
     private static func usageRequest(accessToken: String, userAgent: String) -> URLRequest {

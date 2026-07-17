@@ -3,15 +3,6 @@ import GQuotaKit
 import SwiftUI
 
 struct MenuBarPanel: View {
-    enum ContentState: Equatable {
-        case coldStart
-        case allAuthMissing
-        case providers
-    }
-
-    static let allAuthMissingTitle = "未检测到已登录的 CLI/IDE"
-    static let allAuthMissingHint = "登录 codex / gemini / claude / gh、GitHub Copilot 或 Cursor Desktop 后，这里会显示额度"
-
     @ObservedObject var model: AppModel
 
     var body: some View {
@@ -19,7 +10,7 @@ struct MenuBarPanel: View {
             header
             Divider()
 
-            switch Self.contentState(for: model.snapshots) {
+            switch model.board.panelContent {
             case .coldStart:
                 coldStartView
             case .allAuthMissing:
@@ -33,22 +24,6 @@ struct MenuBarPanel: View {
         }
         .padding(12)
         .frame(width: 292)
-    }
-
-    static func contentState(for snapshots: [UsageSnapshot]) -> ContentState {
-        guard snapshots.isEmpty == false else { return .coldStart }
-
-        if snapshots.allSatisfy({ snapshot in
-            if case .needsAuth = snapshot.state {
-                return true
-            }
-
-            return false
-        }) {
-            return .allAuthMissing
-        }
-
-        return .providers
     }
 
     private var header: some View {
@@ -80,10 +55,10 @@ struct MenuBarPanel: View {
 
     private var allAuthMissingView: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(Self.allAuthMissingTitle)
+            Text(SnapshotPresentation.allAuthMissingTitle)
                 .font(.system(size: 12, weight: .semibold))
 
-            Text(Self.allAuthMissingHint)
+            Text(SnapshotPresentation.allAuthMissingHint)
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -94,8 +69,8 @@ struct MenuBarPanel: View {
 
     private var providerRows: some View {
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(model.snapshots, id: \.providerID) { snapshot in
-                ProviderRow(snapshot: snapshot)
+            ForEach(model.board.providerRows, id: \.providerID) { row in
+                ProviderRow(presentation: row)
             }
         }
     }

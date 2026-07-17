@@ -4,85 +4,77 @@ public struct GeminiProbe: UsageProbe {
     public let providerID: ProviderID = .gemini
     public let displayName = "Gemini"
 
-    private let credentialReader: CredentialReader
+    private let credentials: GeminiCredentialSource
     private let client: HTTPClient
     private let now: @Sendable () -> Date
 
     public init(
-        credentialReader: CredentialReader = FileCredentialReader(),
+        credentials: GeminiCredentialSource = GeminiCredentialSource(),
         client: HTTPClient = URLSessionHTTPClient(),
         now: @escaping @Sendable () -> Date = Date.init
     ) {
-        self.credentialReader = credentialReader
+        self.credentials = credentials
         self.client = client
         self.now = now
     }
 
+    /// Back-compat for tests that inject a `CredentialReader`.
+    public init(
+        credentialReader: CredentialReader,
+        client: HTTPClient = URLSessionHTTPClient(),
+        now: @escaping @Sendable () -> Date = Date.init
+    ) {
+        self.init(
+            credentials: GeminiCredentialSource(reader: credentialReader),
+            client: client,
+            now: now
+        )
+    }
+
     public func fetch() async throws -> UsageSnapshot {
         let fetchedAt = now()
-        guard let oauth = readOAuth(),
-              let accessToken = oauth.access_token,
-              accessToken.isEmpty == false
-        else {
-            return snapshot(state: .needsAuth, fetchedAt: fetchedAt)
-        }
+        let material = try credentials.load(now: fetchedAt)
 
-        // 若 access_token 过期且有 refresh_token，先静默刷新；刷新失败再返回 stale。
+        let tokenResult = await ProbePipeline.resolveAccessToken(from: material)
         let effectiveToken: String
-        if Self.isExpired(oauth, now: fetchedAt) {
-            guard let refreshToken = oauth.refresh_token,
-                  let newToken = await GeminiTokenRefresher().refresh(refreshToken: refreshToken)
-            else {
-                return snapshot(state: .stale(since: fetchedAt), fetchedAt: fetchedAt)
-            }
-            effectiveToken = newToken
-        } else {
-            effectiveToken = accessToken
+        switch tokenResult {
+        case .success(let token):
+            effectiveToken = token
+        case .failure(let outcome):
+            return ProbePipeline.snapshot(providerID: providerID, fetchedAt: fetchedAt, from: outcome)
         }
 
+        // Step 1: loadCodeAssist → project (provider-specific intermediate).
         let loadData: Data
         let loadResponse: HTTPURLResponse
         do {
             (loadData, loadResponse) = try await client.send(Self.loadCodeAssistRequest(accessToken: effectiveToken))
         } catch {
-            return snapshot(state: .stale(since: fetchedAt), fetchedAt: fetchedAt)
+            return ProbePipeline.snapshot(providerID: providerID, fetchedAt: fetchedAt, from: .stale)
         }
 
         guard (200..<300).contains(loadResponse.statusCode),
               let project = try? Self.project(from: loadData),
               project.isEmpty == false
         else {
-            return snapshot(state: .unavailable(reason: "需配置 GCP 项目"), fetchedAt: fetchedAt)
-        }
-
-        let quotaData: Data
-        let quotaResponse: HTTPURLResponse
-        do {
-            (quotaData, quotaResponse) = try await client.send(Self.retrieveUserQuotaRequest(accessToken: effectiveToken, project: project))
-        } catch {
-            return snapshot(state: .stale(since: fetchedAt), fetchedAt: fetchedAt)
-        }
-
-        switch quotaResponse.statusCode {
-        case 200..<300:
-            do {
-                let windows = try Self.parse(quotaData)
-                return UsageSnapshot(providerID: providerID, windows: windows, fetchedAt: fetchedAt, state: .ok)
-            } catch {
-                return snapshot(state: .unavailable(reason: "Parse failed"), fetchedAt: fetchedAt)
-            }
-        case 401:
-            return snapshot(state: .needsAuth, fetchedAt: fetchedAt)
-        case 403:
-            return snapshot(state: .unavailable(reason: "Code Assist 未启用"), fetchedAt: fetchedAt)
-        case 429:
-            return snapshot(
-                state: .rateLimited(retryAfter: RetryAfterParser.parse(from: quotaResponse, now: fetchedAt)),
-                fetchedAt: fetchedAt
+            return ProbePipeline.snapshot(
+                providerID: providerID,
+                fetchedAt: fetchedAt,
+                from: .unavailable(reason: "需配置 GCP 项目")
             )
-        default:
-            return snapshot(state: .unavailable(reason: "HTTP \(quotaResponse.statusCode)"), fetchedAt: fetchedAt)
         }
+
+        // Step 2: retrieveUserQuota via shared status mapping.
+        let outcome = await ProbePipeline.execute(
+            token: effectiveToken,
+            request: { token in Self.retrieveUserQuotaRequest(accessToken: token, project: project) },
+            client: client,
+            now: fetchedAt,
+            policy: .geminiQuota,
+            parse: Self.parse
+        )
+
+        return ProbePipeline.snapshot(providerID: providerID, fetchedAt: fetchedAt, from: outcome)
     }
 
     static func parse(_ data: Data) throws -> [UsageWindow] {
@@ -104,22 +96,6 @@ public struct GeminiProbe: UsageProbe {
     // 它会把「当天还没用过 Gemini 的合法新用户」误报成 unavailable。
     // 真正的 dummy 风险（拿不到 project）由 fetch() 的 project 一级防线兜住
     // （空/缺 project → .unavailable("需配置 GCP 项目")）。决定见 spec 第 5.3 节。
-
-    private static func isExpired(_ oauth: GeminiOAuth, now: Date) -> Bool {
-        guard let expiryDate = oauth.expiry_date else { return false }
-        return Date(timeIntervalSince1970: expiryDate / 1_000) <= now
-    }
-
-    private func readOAuth() -> GeminiOAuth? {
-        guard let data = try? credentialReader.read(relativePath: ".gemini/oauth_creds.json") else {
-            return nil
-        }
-        return try? JSONDecoder().decode(GeminiOAuth.self, from: data)
-    }
-
-    private func snapshot(state: ProbeState, fetchedAt: Date) -> UsageSnapshot {
-        UsageSnapshot(providerID: providerID, windows: [], fetchedAt: fetchedAt, state: state)
-    }
 
     private static func project(from data: Data) throws -> String? {
         let dto = try JSONDecoder().decode(GeminiLoadCodeAssistDTO.self, from: data)

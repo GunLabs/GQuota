@@ -4,39 +4,45 @@ public struct OpenAIProbe: UsageProbe {
     public let providerID: ProviderID = .openai
     public let displayName = "OpenAI"
 
-    private let credentialReader: CredentialReader
+    private let credentials: CodexCredentialSource
     private let client: HTTPClient
     private let now: @Sendable () -> Date
 
     public init(
-        credentialReader: CredentialReader = FileCredentialReader(),
+        credentials: CodexCredentialSource = CodexCredentialSource(),
         client: HTTPClient = URLSessionHTTPClient(),
         now: @escaping @Sendable () -> Date = Date.init
     ) {
-        self.credentialReader = credentialReader
+        self.credentials = credentials
         self.client = client
         self.now = now
     }
 
+    /// Back-compat for tests that inject a `CredentialReader`.
+    public init(
+        credentialReader: CredentialReader,
+        client: HTTPClient = URLSessionHTTPClient(),
+        now: @escaping @Sendable () -> Date = Date.init
+    ) {
+        self.init(credentials: CodexCredentialSource(reader: credentialReader), client: client, now: now)
+    }
+
     public func fetch() async throws -> UsageSnapshot {
         let fetchedAt = now()
-        let auth = readAuth()
-        let accessToken = auth?.tokens.accessToken
-        let accountID = auth?.tokens.accountID
+        let bundle = try credentials.load(now: fetchedAt)
+        let accountID = bundle?.accountID
 
-        let outcome = await AuthenticatedRequest.run(
-            provider: providerID,
-            accessToken: accessToken,
-            isExpired: accessToken.map { Self.isExpired($0, now: fetchedAt) } ?? false,
+        let outcome = await ProbePipeline.run(
+            material: bundle?.material,
             request: { token in
                 Self.whamUsageRequest(accessToken: token, accountID: accountID)
             },
             client: client,
-            now: { fetchedAt },
+            now: fetchedAt,
             parse: Self.parse
         )
 
-        return snapshot(from: outcome, fetchedAt: fetchedAt)
+        return ProbePipeline.snapshot(providerID: providerID, fetchedAt: fetchedAt, from: outcome)
     }
 
     static func parse(_ data: Data) throws -> [UsageWindow] {
@@ -80,44 +86,7 @@ public struct OpenAIProbe: UsageProbe {
     }
 
     static func isExpired(_ token: String, now: Date) -> Bool {
-        guard let claims = try? JWTDecoder.decodePayload(token) else { return false }
-        guard let exp = claims["exp"] else { return false }
-
-        let seconds: Double?
-        if let value = exp as? Double {
-            seconds = value
-        } else if let value = exp as? Int {
-            seconds = Double(value)
-        } else if let value = exp as? String {
-            seconds = Double(value)
-        } else {
-            seconds = nil
-        }
-
-        guard let seconds else { return false }
-        return Date(timeIntervalSince1970: seconds) <= now
-    }
-
-    private func readAuth() -> CodexAuth? {
-        guard let data = try? credentialReader.read(relativePath: ".codex/auth.json") else {
-            return nil
-        }
-        return try? JSONDecoder().decode(CodexAuth.self, from: data)
-    }
-
-    private func snapshot(from outcome: AuthOutcome, fetchedAt: Date) -> UsageSnapshot {
-        switch outcome {
-        case .ok(let windows):
-            return UsageSnapshot(providerID: providerID, windows: windows, fetchedAt: fetchedAt, state: .ok)
-        case .stale:
-            return UsageSnapshot(providerID: providerID, windows: [], fetchedAt: fetchedAt, state: .stale(since: fetchedAt))
-        case .needsAuth:
-            return UsageSnapshot(providerID: providerID, windows: [], fetchedAt: fetchedAt, state: .needsAuth)
-        case .rateLimited(let retryAfter):
-            return UsageSnapshot(providerID: providerID, windows: [], fetchedAt: fetchedAt, state: .rateLimited(retryAfter: retryAfter))
-        case .unavailable(let reason):
-            return UsageSnapshot(providerID: providerID, windows: [], fetchedAt: fetchedAt, state: .unavailable(reason: reason))
-        }
+        JWTDecoder.isExpired(token, now: now)
     }
 
     private static func whamUsageRequest(accessToken: String, accountID: String?) -> URLRequest {

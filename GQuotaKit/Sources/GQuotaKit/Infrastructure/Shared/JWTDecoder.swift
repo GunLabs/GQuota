@@ -18,6 +18,29 @@ public enum JWTDecoder {
             throw JWTError.malformed
         }
     }
+
+    /// Whether the JWT `exp` claim is at or before `now` (plus optional leeway seconds into the future).
+    /// Malformed tokens are treated as not expired (callers may still fail auth later).
+    public static func isExpired(
+        _ jwt: String,
+        now: Date,
+        leeway: TimeInterval = 0
+    ) -> Bool {
+        guard let claims = try? decodePayload(jwt),
+              let seconds = expSeconds(from: claims["exp"])
+        else {
+            return false
+        }
+        return Date(timeIntervalSince1970: seconds) <= now.addingTimeInterval(leeway)
+    }
+
+    private static func expSeconds(from exp: Any?) -> Double? {
+        guard let exp else { return nil }
+        if let value = exp as? Double { return value }
+        if let value = exp as? Int { return Double(value) }
+        if let value = exp as? String { return Double(value) }
+        return nil
+    }
 }
 
 extension Data {

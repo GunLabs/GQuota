@@ -1,10 +1,10 @@
-import Testing
 import Foundation
+import Testing
 @testable import GQuotaKit
 
 private struct Boom: Error, Sendable {}
 
-private struct StubProbe: UsageProbe {
+private struct ResultProbe: UsageProbe, Sendable {
     let providerID: ProviderID
     let displayName: String
     let result: Result<UsageSnapshot, Boom>
@@ -22,19 +22,44 @@ private func window(_ value: Double = 0.72) -> UsageWindow {
     )
 }
 
-@Test func oneProbeFailureDoesNotBlockOthers() async {
+private func tempCache() -> SnapshotCache {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let cache = SnapshotCache(directory: dir)
+    return SnapshotCache(directory: dir)
+}
+
+private func session(
+    probes: [any UsageProbe],
+    cache: SnapshotCache
+) -> PollSession {
+    let configs = probes.map {
+        ProviderPollConfig(
+            providerID: $0.providerID,
+            displayName: $0.displayName,
+            baseInterval: 180,
+            backoffCap: 600
+        )
+    }
+    return PollSession(
+        probes: probes,
+        configs: configs,
+        cache: cache,
+        clock: FakeClock(),
+        sleeper: TaskSleeper()
+    )
+}
+
+@Test func oneProbeFailureDoesNotBlockOthers() async {
+    let cache = tempCache()
     let ok = UsageSnapshot(providerID: .gemini, windows: [], fetchedAt: Date(timeIntervalSince1970: 1), state: .ok)
-    let coord = UsageCoordinator(
+    let s = session(
         probes: [
-            StubProbe(providerID: .openai, displayName: "OpenAI", result: .failure(Boom())),
-            StubProbe(providerID: .gemini, displayName: "Gemini", result: .success(ok)),
+            ResultProbe(providerID: .openai, displayName: "OpenAI", result: .failure(Boom())),
+            ResultProbe(providerID: .gemini, displayName: "Gemini", result: .success(ok)),
         ],
-        cache: cache, clock: FakeClock()
+        cache: cache
     )
 
-    await coord.refreshAll()
+    await s.refreshNow()
 
     #expect(await cache.get(.gemini)?.state == .ok)
     let openai = await cache.get(.openai)
@@ -44,27 +69,25 @@ private func window(_ value: Double = 0.72) -> UsageWindow {
 }
 
 @Test func refreshOnlyTouchesGivenProviders() async {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let cache = SnapshotCache(directory: dir)
+    let cache = tempCache()
     let openaiOk = UsageSnapshot(providerID: .openai, windows: [], fetchedAt: Date(timeIntervalSince1970: 1), state: .ok)
     let geminiOk = UsageSnapshot(providerID: .gemini, windows: [], fetchedAt: Date(timeIntervalSince1970: 1), state: .ok)
-    let coord = UsageCoordinator(
+    let s = session(
         probes: [
-            StubProbe(providerID: .openai, displayName: "OpenAI", result: .success(openaiOk)),
-            StubProbe(providerID: .gemini, displayName: "Gemini", result: .success(geminiOk)),
+            ResultProbe(providerID: .openai, displayName: "OpenAI", result: .success(openaiOk)),
+            ResultProbe(providerID: .gemini, displayName: "Gemini", result: .success(geminiOk)),
         ],
-        cache: cache, clock: FakeClock()
+        cache: cache
     )
 
-    await coord.refresh([.gemini])
+    await s.refresh(providers: [.gemini])
 
-    #expect(await cache.get(.gemini)?.state == .ok)   // 只刷了 gemini
-    #expect(await cache.get(.openai) == nil)           // openai 未被触碰
+    #expect(await cache.get(.gemini)?.state == .ok)
+    #expect(await cache.get(.openai) == nil)
 }
 
 @Test func staleRefreshPreservesCachedWindowsAndFetchedAt() async {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let cache = SnapshotCache(directory: dir)
+    let cache = tempCache()
     let cachedAt = Date(timeIntervalSince1970: 1_700_000_000)
     let refreshAt = Date(timeIntervalSince1970: 1_700_000_300)
     let cached = UsageSnapshot(
@@ -75,9 +98,9 @@ private func window(_ value: Double = 0.72) -> UsageWindow {
     )
     await cache.put(cached)
 
-    let coord = UsageCoordinator(
+    let s = session(
         probes: [
-            StubProbe(
+            ResultProbe(
                 providerID: .openai,
                 displayName: "OpenAI",
                 result: .success(UsageSnapshot(
@@ -88,11 +111,10 @@ private func window(_ value: Double = 0.72) -> UsageWindow {
                 ))
             )
         ],
-        cache: cache,
-        clock: FakeClock()
+        cache: cache
     )
 
-    await coord.refreshAll()
+    await s.refreshNow()
 
     let refreshed = await cache.get(.openai)
     #expect(refreshed?.windows == cached.windows)
@@ -101,8 +123,7 @@ private func window(_ value: Double = 0.72) -> UsageWindow {
 }
 
 @Test func rateLimitedRefreshPreservesCachedWindowsAndFetchedAt() async {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let cache = SnapshotCache(directory: dir)
+    let cache = tempCache()
     let cachedAt = Date(timeIntervalSince1970: 1_700_000_000)
     let refreshAt = Date(timeIntervalSince1970: 1_700_000_300)
     let retryAfter = Date(timeIntervalSince1970: 1_700_000_900)
@@ -114,9 +135,9 @@ private func window(_ value: Double = 0.72) -> UsageWindow {
     )
     await cache.put(cached)
 
-    let coord = UsageCoordinator(
+    let s = session(
         probes: [
-            StubProbe(
+            ResultProbe(
                 providerID: .openai,
                 displayName: "OpenAI",
                 result: .success(UsageSnapshot(
@@ -127,11 +148,10 @@ private func window(_ value: Double = 0.72) -> UsageWindow {
                 ))
             )
         ],
-        cache: cache,
-        clock: FakeClock()
+        cache: cache
     )
 
-    await coord.refreshAll()
+    await s.refreshNow()
 
     let refreshed = await cache.get(.openai)
     #expect(refreshed?.windows == cached.windows)
@@ -140,8 +160,7 @@ private func window(_ value: Double = 0.72) -> UsageWindow {
 }
 
 @Test func unavailableRefreshPreservesCachedWindowsAndFetchedAt() async {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let cache = SnapshotCache(directory: dir)
+    let cache = tempCache()
     let cachedAt = Date(timeIntervalSince1970: 1_700_000_000)
     let refreshAt = Date(timeIntervalSince1970: 1_700_000_300)
     let cached = UsageSnapshot(
@@ -152,9 +171,9 @@ private func window(_ value: Double = 0.72) -> UsageWindow {
     )
     await cache.put(cached)
 
-    let coord = UsageCoordinator(
+    let s = session(
         probes: [
-            StubProbe(
+            ResultProbe(
                 providerID: .gemini,
                 displayName: "Gemini",
                 result: .success(UsageSnapshot(
@@ -165,11 +184,10 @@ private func window(_ value: Double = 0.72) -> UsageWindow {
                 ))
             )
         ],
-        cache: cache,
-        clock: FakeClock()
+        cache: cache
     )
 
-    await coord.refreshAll()
+    await s.refreshNow()
 
     let refreshed = await cache.get(.gemini)
     #expect(refreshed?.windows == cached.windows)
@@ -178,8 +196,7 @@ private func window(_ value: Double = 0.72) -> UsageWindow {
 }
 
 @Test func needsAuthRefreshDoesNotPreserveCachedWindows() async {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let cache = SnapshotCache(directory: dir)
+    let cache = tempCache()
     let cached = UsageSnapshot(
         providerID: .openai,
         windows: [window()],
@@ -194,25 +211,13 @@ private func window(_ value: Double = 0.72) -> UsageWindow {
     )
     await cache.put(cached)
 
-    let coord = UsageCoordinator(
-        probes: [StubProbe(providerID: .openai, displayName: "OpenAI", result: .success(authSnapshot))],
-        cache: cache,
-        clock: FakeClock()
+    let s = session(
+        probes: [ResultProbe(providerID: .openai, displayName: "OpenAI", result: .success(authSnapshot))],
+        cache: cache
     )
 
-    await coord.refreshAll()
+    await s.refreshNow()
 
     let refreshed = await cache.get(.openai)
     #expect(refreshed == authSnapshot)
-}
-
-@Test func tightestSeverityAcrossProviders() {
-    let a = UsageSnapshot(providerID: .openai, windows: [
-        .init(label: "w", measure: .usedFraction(0.4), resetsAt: nil, confidence: .exact, detail: nil)
-    ], fetchedAt: Date(), state: .ok)
-    let b = UsageSnapshot(providerID: .gemini, windows: [
-        .init(label: "w", measure: .remainingFraction(0.1), resetsAt: nil, confidence: .exact, detail: nil)
-    ], fetchedAt: Date(), state: .ok)
-
-    #expect(abs(UsageCoordinator.tightestSeverity([a, b]) - 0.9) < 1e-9)
 }

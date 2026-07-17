@@ -115,6 +115,97 @@ private func snap(_ p: ProviderID) -> UsageSnapshot {
     }
 }
 
+@Test func putAttemptPreservesWindowsOnStaleEmptyAttempt() async {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let cache = SnapshotCache(directory: dir)
+    let cachedAt = Date(timeIntervalSince1970: 1_000)
+    let window = UsageWindow(
+        label: "w",
+        measure: .usedFraction(0.7),
+        resetsAt: nil,
+        confidence: .exact,
+        detail: nil
+    )
+    await cache.put(UsageSnapshot(
+        providerID: .openai,
+        windows: [window],
+        fetchedAt: cachedAt,
+        state: .ok
+    ))
+
+    let attemptAt = Date(timeIntervalSince1970: 2_000)
+    let merged = await cache.putAttempt(UsageSnapshot(
+        providerID: .openai,
+        windows: [],
+        fetchedAt: attemptAt,
+        state: .stale(since: attemptAt)
+    ))
+
+    #expect(merged.windows == [window])
+    #expect(merged.fetchedAt == cachedAt)
+    #expect(merged.state == .stale(since: attemptAt))
+    #expect(await cache.get(.openai)?.windows == [window])
+}
+
+@Test func putAttemptReplacesOnNeedsAuth() async {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let cache = SnapshotCache(directory: dir)
+    await cache.put(UsageSnapshot(
+        providerID: .openai,
+        windows: [
+            UsageWindow(
+                label: "w",
+                measure: .usedFraction(0.5),
+                resetsAt: nil,
+                confidence: .exact,
+                detail: nil
+            ),
+        ],
+        fetchedAt: Date(timeIntervalSince1970: 1),
+        state: .ok
+    ))
+
+    let auth = UsageSnapshot(
+        providerID: .openai,
+        windows: [],
+        fetchedAt: Date(timeIntervalSince1970: 2),
+        state: .needsAuth
+    )
+    let merged = await cache.putAttempt(auth)
+    #expect(merged == auth)
+}
+
+@Test func mergeStaticMatchesPutAttemptPolicy() {
+    let cached = UsageSnapshot(
+        providerID: .gemini,
+        windows: [
+            UsageWindow(
+                label: "w",
+                measure: .remainingFraction(0.2),
+                resetsAt: nil,
+                confidence: .exact,
+                detail: nil
+            ),
+        ],
+        fetchedAt: Date(timeIntervalSince1970: 1),
+        state: .ok
+    )
+    let attempt = UsageSnapshot(
+        providerID: .gemini,
+        windows: [],
+        fetchedAt: Date(timeIntervalSince1970: 2),
+        state: .rateLimited(retryAfter: nil)
+    )
+    let merged = SnapshotCache.merge(attempt: attempt, preservingFrom: cached)
+    #expect(merged.windows == cached.windows)
+    #expect(merged.fetchedAt == cached.fetchedAt)
+    if case .rateLimited = merged.state {} else {
+        Issue.record("expected rateLimited")
+    }
+}
+
 @Test func diskPersistenceDoesNotWriteCredentialKeywords() async throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: dir) }

@@ -4,39 +4,47 @@ public struct CopilotProbe: UsageProbe {
     public let providerID: ProviderID = .copilot
     public let displayName = "Copilot"
 
-    private let tokenSource: any CopilotTokenSource
+    private let credentials: CopilotCredentialMaterialSource
     private let client: HTTPClient
     private let now: @Sendable () -> Date
 
     public init(
-        tokenSource: any CopilotTokenSource = DefaultCopilotTokenSource(),
+        credentials: CopilotCredentialMaterialSource = CopilotCredentialMaterialSource(),
         client: HTTPClient = URLSessionHTTPClient(),
         now: @escaping @Sendable () -> Date = Date.init
     ) {
-        self.tokenSource = tokenSource
+        self.credentials = credentials
         self.client = client
         self.now = now
     }
 
+    /// Back-compat for tests that inject a `CopilotTokenSource`.
+    public init(
+        tokenSource: any CopilotTokenSource,
+        client: HTTPClient = URLSessionHTTPClient(),
+        now: @escaping @Sendable () -> Date = Date.init
+    ) {
+        self.init(
+            credentials: CopilotCredentialMaterialSource(tokenSource: tokenSource),
+            client: client,
+            now: now
+        )
+    }
+
     public func fetch() async throws -> UsageSnapshot {
         let fetchedAt = now()
-        guard let token = await tokenSource.token() else {
-            return UsageSnapshot(providerID: providerID, windows: [], fetchedAt: fetchedAt, state: .needsAuth)
-        }
+        let material = try await credentials.resolve(now: fetchedAt)
 
-        let outcome = await AuthenticatedRequest.run(
-            provider: providerID,
-            accessToken: token,
-            isExpired: false,
+        let outcome = await ProbePipeline.run(
+            material: material,
             request: Self.usageRequest,
             client: client,
-            now: { fetchedAt },
-            parseFailureReason: "Copilot 响应格式已变化",
-            authFailureReason: "Copilot token 被拒绝",
+            now: fetchedAt,
+            policy: .copilot,
             parse: Self.parse
         )
 
-        return snapshot(from: outcome, fetchedAt: fetchedAt)
+        return ProbePipeline.snapshot(providerID: providerID, fetchedAt: fetchedAt, from: outcome)
     }
 
     public static func parse(_ data: Data) throws -> [UsageWindow] {
@@ -52,20 +60,5 @@ public struct CopilotProbe: UsageProbe {
         request.setValue("GitHubCopilotChat/0.26.7", forHTTPHeaderField: "User-Agent")
         request.setValue("2025-04-01", forHTTPHeaderField: "X-Github-Api-Version")
         return request
-    }
-
-    private func snapshot(from outcome: AuthOutcome, fetchedAt: Date) -> UsageSnapshot {
-        switch outcome {
-        case .ok(let windows):
-            return UsageSnapshot(providerID: providerID, windows: windows, fetchedAt: fetchedAt, state: .ok)
-        case .stale:
-            return UsageSnapshot(providerID: providerID, windows: [], fetchedAt: fetchedAt, state: .stale(since: fetchedAt))
-        case .needsAuth:
-            return UsageSnapshot(providerID: providerID, windows: [], fetchedAt: fetchedAt, state: .needsAuth)
-        case .rateLimited(let retryAfter):
-            return UsageSnapshot(providerID: providerID, windows: [], fetchedAt: fetchedAt, state: .rateLimited(retryAfter: retryAfter))
-        case .unavailable(let reason):
-            return UsageSnapshot(providerID: providerID, windows: [], fetchedAt: fetchedAt, state: .unavailable(reason: reason))
-        }
     }
 }

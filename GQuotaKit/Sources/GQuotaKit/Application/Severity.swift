@@ -44,5 +44,10 @@ public enum Severity {
         return .ok
     }
 
+    /// Tightest (max) normalized severity across all windows in the snapshots. Empty → 0.
+    public static func tightest(in snapshots: [UsageSnapshot]) -> Double {
+        snapshots.flatMap(\.windows).map { normalized($0.measure) }.max() ?? 0
+    }
+
     private static func clamp(_ x: Double) -> Double { min(1, max(0, x)) }
 }

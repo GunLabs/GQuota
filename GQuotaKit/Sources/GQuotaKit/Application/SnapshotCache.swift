@@ -1,6 +1,12 @@
 import Foundation
 
-/// Memory + disk cache. Disk persistence stores display data only and never tokens.
+/// Snapshot store: memory + disk continuity for display data (never tokens).
+///
+/// **Continuity policy (single place):**
+/// - `putAttempt` merges soft-failure attempts with prior windows (stale / rateLimited / unavailable).
+/// - `needsAuth` and successful `.ok` replace prior windows.
+/// - Cold start from disk always restores state as `.stale(since: fetchedAt)` — retry-after and live
+///   ok/rateLimited are not durable across process restarts (explicit product policy).
 public actor SnapshotCache {
     private var memory: [ProviderID: UsageSnapshot] = [:]
     private let directory: URL
@@ -10,9 +16,19 @@ public actor SnapshotCache {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
+    /// Store a snapshot as-is (no merge). Prefer `putAttempt` for probe results.
     public func put(_ snapshot: UsageSnapshot) {
         memory[snapshot.providerID] = snapshot
         persist(snapshot)
+    }
+
+    /// Apply a probe attempt: preserve prior windows when the attempt is a soft failure with empty windows.
+    @discardableResult
+    public func putAttempt(_ attempt: UsageSnapshot) -> UsageSnapshot {
+        let merged = Self.merge(attempt: attempt, preservingFrom: memory[attempt.providerID])
+        memory[merged.providerID] = merged
+        persist(merged)
+        return merged
     }
 
     public func get(_ id: ProviderID) -> UsageSnapshot? {
@@ -32,6 +48,38 @@ public actor SnapshotCache {
                 continue
             }
             memory[id] = dto.toSnapshot(providerID: id)
+        }
+    }
+
+    // MARK: - Continuity rules (testable)
+
+    /// Merge rules for a live probe attempt against any prior cached snapshot.
+    public static func merge(
+        attempt: UsageSnapshot,
+        preservingFrom cached: UsageSnapshot?
+    ) -> UsageSnapshot {
+        guard let cached,
+              cached.windows.isEmpty == false,
+              attempt.windows.isEmpty,
+              shouldPreserveWindows(for: attempt.state)
+        else {
+            return attempt
+        }
+
+        return UsageSnapshot(
+            providerID: attempt.providerID,
+            windows: cached.windows,
+            fetchedAt: cached.fetchedAt,
+            state: attempt.state
+        )
+    }
+
+    public static func shouldPreserveWindows(for state: ProbeState) -> Bool {
+        switch state {
+        case .stale, .rateLimited, .unavailable:
+            return true
+        case .ok, .needsAuth:
+            return false
         }
     }
 
@@ -110,6 +158,7 @@ struct CachedSnapshot: Codable {
         }
     }
 
+    /// Disk restore policy: always `.stale(since: fetchedAt)` — see `SnapshotCache` continuity policy.
     func toSnapshot(providerID: ProviderID) -> UsageSnapshot {
         let restoredWindows = windows.map { window in
             let measure: UsageMeasure

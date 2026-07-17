@@ -1,11 +1,6 @@
 import AppKit
 import GQuotaKit
 
-enum MenuBarIconSegment: Equatable {
-    case usage(Double)
-    case neutral
-}
-
 enum MenuBarIconRenderer {
     private static let barStride: CGFloat = 6
     private static let barWidth: CGFloat = 3

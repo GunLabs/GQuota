@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import GQuotaKit
 
@@ -32,5 +33,16 @@ struct SeverityTests {
         // 色盲双通道：每档有不同图标符号
         let icons = Set([SeverityTier.ok, .warn, .danger].map(\.iconSymbol))
         #expect(icons.count == 3)
+    }
+
+    @Test func tightestAcrossProviders() {
+        let a = UsageSnapshot(providerID: .openai, windows: [
+            .init(label: "w", measure: .usedFraction(0.4), resetsAt: nil, confidence: .exact, detail: nil)
+        ], fetchedAt: Date(), state: .ok)
+        let b = UsageSnapshot(providerID: .gemini, windows: [
+            .init(label: "w", measure: .remainingFraction(0.1), resetsAt: nil, confidence: .exact, detail: nil)
+        ], fetchedAt: Date(), state: .ok)
+
+        #expect(abs(Severity.tightest(in: [a, b]) - 0.9) < 1e-9)
     }
 }
