@@ -38,7 +38,7 @@ private func makeSnapshot(
         referenceDate: ref
     )
 
-    #expect(board.iconSegments == [.usage(0.80), .neutral, .usage(0.99), .neutral, .neutral])
+    #expect(board.iconSegments == [.usage(0.80), .neutral, .usage(0.99), .neutral, .neutral, .neutral])
 }
 
 @Test func presentUsesEmptyIconSegmentsForColdStartAndAllAuthMissing() {
@@ -76,7 +76,7 @@ private func makeSnapshot(
         referenceDate: ref
     )
 
-    #expect(board.iconSegments == [.usage(0.72), .usage(0.75), .neutral, .neutral, .neutral])
+    #expect(board.iconSegments == [.usage(0.72), .usage(0.75), .neutral, .neutral, .neutral, .neutral])
 }
 
 @Test func presentSeveritiesFollowCatalogOrderAndTightestWindow() {
@@ -107,6 +107,7 @@ private func makeSnapshot(
     #expect(label.contains("Gemini 未检测到登录"))
     #expect(label.contains("Claude 未检测到登录"))
     #expect(label.contains("Copilot 未检测到登录"))
+    #expect(label.contains("OpenCode Go 未检测到登录"))
     #expect(label.contains("Grok") == false)
 }
 

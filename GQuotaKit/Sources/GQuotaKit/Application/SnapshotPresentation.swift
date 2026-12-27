@@ -101,7 +101,7 @@ public enum SnapshotPresentation {
 
     public static let allAuthMissingTitle = "未检测到已登录的 CLI/IDE"
     public static let allAuthMissingHint =
-        "登录 codex / gemini / claude / gh、GitHub Copilot 或 Cursor Desktop 后，这里会显示额度"
+        "登录 codex / gemini / claude / gh、GitHub Copilot、Cursor Desktop 或 OpenCode Go 后，这里会显示额度"
 
     public static func present(
         snapshots: [UsageSnapshot],

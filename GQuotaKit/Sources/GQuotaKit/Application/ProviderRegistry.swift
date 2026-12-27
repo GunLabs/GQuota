@@ -101,5 +101,12 @@ public struct ProviderRegistry: Sendable {
             backoffCap: 600,
             makeProbe: { CursorProbe() }
         ),
+        Entry(
+            providerID: .opencodeGo,
+            displayName: "OpenCode Go",
+            baseInterval: 180,
+            backoffCap: 600,
+            makeProbe: { OpenCodeGoProbe() }
+        ),
     ])
 }

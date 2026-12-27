@@ -1,6 +1,6 @@
 # GQuota
 
-macOS 菜单栏 AI 额度监控工具（个人自用）。它读取本机 Codex / Gemini / Claude / GitHub Copilot / Cursor 的登录状态，查询并展示你自己的订阅配额。
+macOS 菜单栏 AI 额度监控工具（个人自用）。它读取本机 Codex / Gemini / Claude / GitHub Copilot / Cursor / OpenCode Go 的登录状态，查询并展示你自己的订阅配额。
 
 ## 开源状态
 
@@ -10,7 +10,7 @@ macOS 菜单栏 AI 额度监控工具（个人自用）。它读取本机 Codex 
 
 ## 本地构建运行
 
-1. 先在本机登录 `codex`、`gemini`、`claude`、`gh`、GitHub Copilot CLI/IDE，或 Cursor Desktop。
+1. 先在本机登录 `codex`、`gemini`、`claude`、`gh`、GitHub Copilot CLI/IDE、Cursor Desktop，或在 OpenCode 中通过 `/connect`（或 `opencode auth login`）连接 OpenCode Go（也可设置 `OPENCODE_GO_API_KEY`）。
 2. 用 Xcode 打开 `GQuota.xcodeproj`。
 3. 选择 `GQuota` scheme，直接运行（Command-R）。
 
@@ -20,10 +20,10 @@ Gemini 过期 token 的静默刷新不会在源码中内置 OAuth client secret�
 
 ## 隐私与定位
 
-- 仅读取本机 `~/.codex`、`~/.gemini`、Claude Keychain 或 `~/.claude/.credentials.json`、GitHub Copilot 配置（`~/.config/github-copilot`）、GitHub CLI 凭证（`gh auth token` / `~/.config/gh`）、Cursor Desktop SQLite（`~/Library/Application Support/Cursor/User/globalStorage/state.vscdb`）或环境变量中的凭证，用来查询当前用户自己的额度。
-- token 仅用于直接调用 OpenAI / Google / Anthropic / GitHub / Cursor provider API 查询额度；不会写回 CLI/IDE 凭证文件、写入缓存或日志，也不会发送到任何 GQuota 后端、非 provider 服务或第三方后端。
+- 仅读取本机 `~/.codex`、`~/.gemini`、Claude Keychain 或 `~/.claude/.credentials.json`、GitHub Copilot 配置（`~/.config/github-copilot`）、GitHub CLI 凭证（`gh auth token` / `~/.config/gh`）、Cursor Desktop SQLite（`~/Library/Application Support/Cursor/User/globalStorage/state.vscdb`）、OpenCode 本地认证（`~/.local/share/opencode/opencode.db` 的 `credential` 表，或旧版 `~/.local/share/opencode/auth.json` 的 `opencode-go` 条目，遵循 `OPENCODE_DATA_DIR` / `XDG_DATA_HOME`）或环境变量中的凭证，用来查询当前用户自己的额度。
+- token 仅用于直接调用 OpenAI / Google / Anthropic / GitHub / Cursor / OpenCode provider API 查询额度；不会写回 CLI/IDE 凭证文件、写入缓存或日志，也不会发送到任何 GQuota 后端、非 provider 服务或第三方后端。
 - 磁盘缓存只应包含展示数据，不应包含 token。
-- 查询依赖 OpenAI / Google / Anthropic / GitHub / Cursor 的非公开 provider endpoints，接口、鉴权或 schema 都可能随时失效。
+- 查询依赖 OpenAI / Google / Anthropic / GitHub / Cursor / OpenCode 的非公开 provider endpoints，接口、鉴权或 schema 都可能随时失效。
 - 这是非官方工具。使用非公开接口和本机 OAuth 凭证可能违反相关服务条款或触发风控；请自行评估账号风险。
 - 开源代码不等于分发成品。若未来提供二进制构建，需要单独处理 Developer ID 签名、公证、更新交付和 ToS/账号风险复审。
 

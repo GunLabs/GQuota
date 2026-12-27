@@ -53,6 +53,12 @@ public enum ProbePipeline {
             on401: .needsAuth,
             on403: .unavailable("Code Assist 未启用")
         )
+
+        public static let openCodeGo = HTTPPolicy(
+            parseFailureReason: "OpenCode Go 响应格式已变化",
+            on401: .unavailable("OpenCode Go 密钥被拒绝"),
+            on403: .unavailable("无 OpenCode Go 订阅")
+        )
     }
 
     // MARK: - Snapshot binding
