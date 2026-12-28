@@ -4,19 +4,30 @@ import SwiftUI
 
 struct MenuBarPanel: View {
     @ObservedObject var model: AppModel
+    @State private var showingSettings = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            header
+            if showingSettings {
+                settingsHeader
+            } else {
+                header
+            }
             Divider()
 
-            switch model.board.panelContent {
-            case .coldStart:
-                coldStartView
-            case .allAuthMissing:
-                allAuthMissingView
-            case .providers:
-                providerRows
+            if showingSettings {
+                settingsView
+            } else {
+                switch model.board.panelContent {
+                case .coldStart:
+                    coldStartView
+                case .allAuthMissing:
+                    allAuthMissingView
+                case .allProvidersHidden:
+                    allProvidersHiddenView
+                case .providers:
+                    providerRows
+                }
             }
 
             Divider()
@@ -36,7 +47,95 @@ struct MenuBarPanel: View {
             Text(updatedText)
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
+
+            Button {
+                model.refreshNow()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+            }
+            .buttonStyle(.borderless)
+            .font(.system(size: 11))
+            .help("立即刷新")
+            .accessibilityLabel("立即刷新")
         }
+    }
+
+    private var settingsHeader: some View {
+        HStack(spacing: 8) {
+            Button {
+                showingSettings = false
+            } label: {
+                Label("返回", systemImage: "chevron.left")
+            }
+            .buttonStyle(.borderless)
+            .help("返回")
+            .accessibilityLabel("返回")
+
+            Text("设置")
+                .font(.system(size: 13, weight: .semibold))
+
+            Spacer()
+        }
+        .font(.system(size: 11))
+    }
+
+    private var settingsView: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("显示的厂商")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+
+                ForEach(model.providerCatalog, id: \.providerID) { provider in
+                    Toggle(isOn: providerBinding(for: provider.providerID)) {
+                        Text(provider.displayName)
+                            .font(.system(size: 12))
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .accessibilityLabel(provider.displayName)
+                }
+            }
+
+            Divider()
+
+            Toggle(isOn: $model.notificationsEnabled) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("系统通知")
+                        .font(.system(size: 12, weight: .medium))
+
+                    Text("额度进入危险档（>90%）时发送系统通知")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .accessibilityLabel("系统通知")
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func providerBinding(for providerID: ProviderID) -> Binding<Bool> {
+        Binding(
+            get: { model.isProviderEnabled(providerID) },
+            set: { model.setProviderEnabled(providerID, enabled: $0) }
+        )
+    }
+
+    private var allProvidersHiddenView: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("所有厂商均已隐藏")
+                .font(.system(size: 12, weight: .semibold))
+
+            Text("可在设置中重新开启需要显示的厂商")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
     }
 
     private var coldStartView: some View {
@@ -77,12 +176,14 @@ struct MenuBarPanel: View {
 
     private var footer: some View {
         HStack {
-            Button {
-                model.refreshNow()
-            } label: {
-                Label("立即刷新", systemImage: "arrow.clockwise")
+            if !showingSettings {
+                Button {
+                    showingSettings = true
+                } label: {
+                    Label("设置", systemImage: "gearshape")
+                }
+                .help("设置")
             }
-            .help("立即刷新")
 
             Spacer()
 

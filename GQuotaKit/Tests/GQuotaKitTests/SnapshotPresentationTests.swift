@@ -137,6 +137,19 @@ private func makeSnapshot(
     #expect(label.contains("不可用"))
 }
 
+@Test func presentAllProvidersHiddenWhenCatalogIsEmpty() {
+    let board = SnapshotPresentation.present(
+        snapshots: [makeSnapshot(providerID: .openai, measures: [.usedFraction(0.5)])],
+        catalog: [],
+        referenceDate: ref
+    )
+
+    #expect(board.panelContent == .allProvidersHidden)
+    #expect(board.providerRows.isEmpty)
+    #expect(board.iconSegments.isEmpty)
+    #expect(board.menuBarAccessibilityLabel == "GQuota，所有厂商均已隐藏")
+}
+
 @Test func panelContentDistinguishesColdStartAllAuthMissingAndProviders() {
     #expect(SnapshotPresentation.panelContent(for: []) == .coldStart)
     #expect(

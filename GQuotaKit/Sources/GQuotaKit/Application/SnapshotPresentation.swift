@@ -10,6 +10,7 @@ public enum MenuBarIconSegment: Sendable, Equatable {
 public enum PanelContentState: Sendable, Equatable {
     case coldStart
     case allAuthMissing
+    case allProvidersHidden
     case providers
 }
 
@@ -109,6 +110,15 @@ public enum SnapshotPresentation {
         referenceDate: Date = Date()
     ) -> Board {
         let order = catalog.map(\.providerID)
+        guard order.isEmpty == false else {
+            return Board(
+                iconSegments: [],
+                menuBarAccessibilityLabel: "GQuota，所有厂商均已隐藏",
+                panelContent: .allProvidersHidden,
+                providerRows: [],
+                severities: []
+            )
+        }
         let names = Dictionary(uniqueKeysWithValues: catalog.map { ($0.providerID, $0.displayName) })
         let byProvider = Dictionary(snapshots.map { ($0.providerID, $0) }) { _, newest in newest }
         let ordered = order.compactMap { byProvider[$0] }

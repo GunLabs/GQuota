@@ -10,6 +10,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var snapshots: [UsageSnapshot] = []
     @Published private(set) var board: SnapshotPresentation.Board = .empty
     @Published private(set) var lastUpdated: Date?
+    @Published var notificationsEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(notificationsEnabled, forKey: Self.notificationsEnabledKey)
+        }
+    }
+    @Published private(set) var disabledProviderIDs: Set<ProviderID>
 
     private let session: PollSession
     private let catalog: [ProviderPollConfig]
@@ -18,13 +24,20 @@ final class AppModel: ObservableObject {
     private var lastNotified: [ProviderID: Date] = [:]
     private static let notificationCooldown: TimeInterval = 1_800
     static let notificationsEnabledKey = "notificationsEnabled"
+    static let disabledProviderIDsKey = "disabledProviderIDs"
     private var updatesTask: Task<Void, Never>?
     private var reachabilityTask: Task<Void, Never>?
     private var reachabilityContinuation: AsyncStream<Bool>.Continuation?
     private var lifecycleObservers: [ObserverToken] = []
 
     init() {
-        UserDefaults.standard.register(defaults: [Self.notificationsEnabledKey: true])
+        UserDefaults.standard.register(defaults: [
+            Self.notificationsEnabledKey: true,
+            Self.disabledProviderIDsKey: [String](),
+        ])
+        self.notificationsEnabled = UserDefaults.standard.bool(forKey: Self.notificationsEnabledKey)
+        let storedDisabled = UserDefaults.standard.stringArray(forKey: Self.disabledProviderIDsKey) ?? []
+        self.disabledProviderIDs = Set(storedDisabled.compactMap(ProviderID.init(rawValue:)))
 
         let cache = SnapshotCache(directory: Self.defaultCacheDirectory())
         let registry = ProviderRegistry.production
@@ -70,6 +83,29 @@ final class AppModel: ObservableObject {
         }
     }
 
+    var providerCatalog: [ProviderPollConfig] {
+        catalog
+    }
+
+    func isProviderEnabled(_ providerID: ProviderID) -> Bool {
+        !disabledProviderIDs.contains(providerID)
+    }
+
+    func setProviderEnabled(_ providerID: ProviderID, enabled: Bool) {
+        var updated = disabledProviderIDs
+        if enabled {
+            updated.remove(providerID)
+        } else {
+            updated.insert(providerID)
+        }
+        disabledProviderIDs = updated
+        UserDefaults.standard.set(
+            updated.map(\.rawValue).sorted(),
+            forKey: Self.disabledProviderIDsKey
+        )
+        rebuildBoard()
+    }
+
     var menuBarIconSegments: [MenuBarIconSegment] {
         board.iconSegments
     }
@@ -107,15 +143,10 @@ final class AppModel: ObservableObject {
     private func apply(_ update: PollSessionUpdate) {
         snapshots = update.snapshots
         lastUpdated = snapshots.map(\.fetchedAt).max()
-        board = SnapshotPresentation.present(
-            snapshots: update.snapshots,
-            catalog: catalog,
-            referenceDate: Date()
-        )
+        rebuildBoard()
 
         let now = Date()
-        let notificationsEnabled = UserDefaults.standard.bool(forKey: Self.notificationsEnabledKey)
-        for alert in update.criticalAlerts {
+        for alert in update.criticalAlerts where isProviderEnabled(alert.providerID) {
             announceCritical(alert.message)
             if Self.shouldPostNotification(
                 enabled: notificationsEnabled,
@@ -128,6 +159,16 @@ final class AppModel: ObservableObject {
                 lastNotified[alert.providerID] = now
             }
         }
+    }
+
+    private func rebuildBoard() {
+        let enabledCatalog = catalog.filter { isProviderEnabled($0.providerID) }
+        let enabledSnapshots = snapshots.filter { isProviderEnabled($0.providerID) }
+        board = SnapshotPresentation.present(
+            snapshots: enabledSnapshots,
+            catalog: enabledCatalog,
+            referenceDate: Date()
+        )
     }
 
     private func postNotification(_ alert: CriticalAlert) {
