@@ -1,10 +1,10 @@
 import Testing
 @testable import GQuotaKit
 
-@Test func productionRegistryListsSixProvidersInStableOrder() {
+@Test func productionRegistryListsSevenProvidersInStableOrder() {
     let registry = ProviderRegistry.production
-    #expect(registry.providerIDs == [.openai, .gemini, .claude, .copilot, .cursor, .opencodeGo])
-    #expect(registry.configs.map(\.displayName) == ["OpenAI", "Gemini", "Claude", "Copilot", "Cursor", "OpenCode Go"])
+    #expect(registry.providerIDs == [.openai, .gemini, .claude, .copilot, .cursor, .opencodeGo, .commandCode])
+    #expect(registry.configs.map(\.displayName) == ["OpenAI", "Gemini", "Claude", "Copilot", "Cursor", "OpenCode Go", "Command Code"])
 }
 
 @Test func productionRegistryClaudeUsesLongerPollInterval() {
@@ -57,5 +57,5 @@ import Testing
     let board = SnapshotPresentation.present(snapshots: [])
     #expect(board.panelContent == .coldStart)
     // Icon slots / a11y cold path use production catalog size implicitly via defaults.
-    #expect(ProviderRegistry.production.providerIDs.count == 6)
+    #expect(ProviderRegistry.production.providerIDs.count == 7)
 }

@@ -1,0 +1,10 @@
+{
+  "success": true,
+  "user": {
+    "id": "user_test",
+    "name": "Test User",
+    "email": "test@example.com",
+    "userName": "test"
+  },
+  "org": null
+}

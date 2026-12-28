@@ -38,7 +38,7 @@ private func makeSnapshot(
         referenceDate: ref
     )
 
-    #expect(board.iconSegments == [.usage(0.80), .neutral, .usage(0.99), .neutral, .neutral, .neutral])
+    #expect(board.iconSegments == [.usage(0.80), .neutral, .usage(0.99), .neutral, .neutral, .neutral, .neutral])
 }
 
 @Test func presentUsesEmptyIconSegmentsForColdStartAndAllAuthMissing() {
@@ -76,7 +76,7 @@ private func makeSnapshot(
         referenceDate: ref
     )
 
-    #expect(board.iconSegments == [.usage(0.72), .usage(0.75), .neutral, .neutral, .neutral, .neutral])
+    #expect(board.iconSegments == [.usage(0.72), .usage(0.75), .neutral, .neutral, .neutral, .neutral, .neutral])
 }
 
 @Test func presentSeveritiesFollowCatalogOrderAndTightestWindow() {
@@ -108,6 +108,7 @@ private func makeSnapshot(
     #expect(label.contains("Claude 未检测到登录"))
     #expect(label.contains("Copilot 未检测到登录"))
     #expect(label.contains("OpenCode Go 未检测到登录"))
+    #expect(label.contains("Command Code 未检测到登录"))
     #expect(label.contains("Grok") == false)
 }
 
@@ -232,4 +233,5 @@ private func makeSnapshot(
     #expect(SnapshotPresentation.allAuthMissingTitle.contains("CLI/IDE"))
     #expect(SnapshotPresentation.allAuthMissingHint.contains("codex"))
     #expect(SnapshotPresentation.allAuthMissingHint.contains("GitHub Copilot"))
+    #expect(SnapshotPresentation.allAuthMissingHint.contains("Command Code"))
 }

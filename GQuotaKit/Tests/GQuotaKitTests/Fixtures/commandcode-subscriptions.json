@@ -1,0 +1,17 @@
+{
+  "success": true,
+  "data": {
+    "id": "sub_test",
+    "status": "active",
+    "userId": "user_test",
+    "orgId": null,
+    "createdAt": "2026-12-23T06:27:04.000Z",
+    "priceId": "price_test",
+    "quantity": 1,
+    "cancelAtPeriodEnd": false,
+    "currentPeriodStart": "2026-12-23T06:27:04.000Z",
+    "currentPeriodEnd": "2027-01-23T06:27:04.000Z",
+    "endedAt": null,
+    "planId": "individual-goat"
+  }
+}

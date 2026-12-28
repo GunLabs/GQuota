@@ -22,7 +22,7 @@ struct DomainTests {
     #expect(snap.state == .ok)
 }
 
-@Test func providerIDCoversSixProviders() {
-    #expect(ProviderID.allCases == [.openai, .gemini, .claude, .copilot, .cursor, .opencodeGo])
+@Test func providerIDCoversSevenProviders() {
+    #expect(ProviderID.allCases == [.openai, .gemini, .claude, .copilot, .cursor, .opencodeGo, .commandCode])
 }
 }

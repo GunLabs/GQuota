@@ -108,5 +108,12 @@ public struct ProviderRegistry: Sendable {
             backoffCap: 600,
             makeProbe: { OpenCodeGoProbe() }
         ),
+        Entry(
+            providerID: .commandCode,
+            displayName: "Command Code",
+            baseInterval: 180,
+            backoffCap: 600,
+            makeProbe: { CommandCodeProbe() }
+        ),
     ])
 }

@@ -59,6 +59,12 @@ public enum ProbePipeline {
             on401: .unavailable("OpenCode Go 密钥被拒绝"),
             on403: .unavailable("无 OpenCode Go 订阅")
         )
+
+        public static let commandCode = HTTPPolicy(
+            parseFailureReason: "Command Code 响应格式已变化",
+            on401: .unavailable("Command Code 密钥被拒绝"),
+            on403: .unavailable("无 Command Code 订阅")
+        )
     }
 
     // MARK: - Snapshot binding
